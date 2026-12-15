@@ -31,6 +31,34 @@ else:
     sys.exit("yfinance 下载失败")
 
 print("raw tail:", [(d.date().isoformat(), int(n)) for d, n in df.notna().sum(axis=1).tail(3).items()])
+
+# Yahoo 刚收盘时，批量日线里最新一天常常整行是 NaN；这时逐只读图表元数据里的 regularMarketPrice 补上。
+# 只收时间戳就是 cutoff 当天的价格。下一次整段重写时会被正式日线覆盖。
+def fill_from_meta(day):
+    vals = {}
+    for s in SYMBOLS:
+        try:
+            t = yf.Ticker(s); h = t.history(period="5d", auto_adjust=True)
+            if not h.empty and h.index[-1].date() == day and h["Close"].iloc[-1] == h["Close"].iloc[-1]:
+                vals[s] = float(h["Close"].iloc[-1]); continue
+            md = t.history_metadata or {}
+            ts = dt.datetime.fromtimestamp(md.get("regularMarketTime", 0), ZoneInfo("America/New_York"))
+            if ts.date() == day and md.get("regularMarketPrice"):
+                vals[s] = float(md["regularMarketPrice"])
+        except Exception as e:
+            print("meta", s, "failed:", e, file=sys.stderr)
+    return vals
+
+dates = [d.date() for d in df.index]
+if cutoff in dates and cutoff.weekday() < 5:
+    ts_cut = df.index[dates.index(cutoff)]
+    if df.loc[ts_cut].notna().sum() < len(SYMBOLS) - 8:
+        got = fill_from_meta(cutoff)
+        for s, v in got.items():
+            if s in df.columns and df.at[ts_cut, s] != df.at[ts_cut, s]:
+                df.at[ts_cut, s] = v
+        print("filled", cutoff, "from meta:", len(got), "now", int(df.loc[ts_cut].notna().sum()))
+
 df = df.dropna(how="all")
 df = df[df.index.date <= cutoff]
 last = df.index[-1].date()
