@@ -5,6 +5,7 @@
 import datetime as dt, json, sys, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
+import pandas as pd
 import yfinance as yf
 
 SYMBOLS = ("AAPL ADBE AMAT AMD AMZN ANET APH APP AVGO BAC C CAT CEG COHR COST CRM CVX DELL FCX GD GEV GLD GLW GOOG GS "
@@ -42,7 +43,10 @@ def fill_from_meta(day):
             if not h.empty and h.index[-1].date() == day and h["Close"].iloc[-1] == h["Close"].iloc[-1]:
                 vals[s] = float(h["Close"].iloc[-1]); continue
             md = t.history_metadata or {}
-            ts = dt.datetime.fromtimestamp(md.get("regularMarketTime", 0), ZoneInfo("America/New_York"))
+            rt = md.get("regularMarketTime")  # 新版 yfinance 已转成 Timestamp，旧版是 epoch 秒
+            if rt is None: continue
+            ts = (pd.Timestamp(rt, unit="s", tz="UTC") if isinstance(rt, (int, float)) else pd.Timestamp(rt))
+            ts = (ts.tz_localize("UTC") if ts.tzinfo is None else ts).tz_convert("America/New_York")
             if ts.date() == day and md.get("regularMarketPrice"):
                 vals[s] = float(md["regularMarketPrice"])
         except Exception as e:
