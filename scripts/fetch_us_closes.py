@@ -19,8 +19,9 @@ cutoff = ny.date() if ny.time() >= dt.time(16, 30) else ny.date() - dt.timedelta
 
 for attempt in range(4):
     try:
-        df = yf.download(SYMBOLS, start=START.isoformat(), end=(cutoff + dt.timedelta(days=1)).isoformat(),
-                         auto_adjust=True, progress=False, threads=True, group_by="column")["Close"]
+        # 不传 end：显式 end 时 Yahoo 有时不返回最新一根日线；下面再按 cutoff 截断
+        df = yf.download(SYMBOLS, start=START.isoformat(), auto_adjust=True, progress=False,
+                         threads=True, group_by="column")["Close"]
         if not df.empty and df.dropna(how="all").shape[0] > 100:
             break
     except Exception as e:
@@ -29,6 +30,7 @@ for attempt in range(4):
 else:
     sys.exit("yfinance 下载失败")
 
+print("raw tail:", [(d.date().isoformat(), int(n)) for d, n in df.notna().sum(axis=1).tail(3).items()])
 df = df.dropna(how="all")
 df = df[df.index.date <= cutoff]
 last = df.index[-1].date()
